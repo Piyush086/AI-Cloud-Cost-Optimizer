@@ -1,73 +1,273 @@
+
 import streamlit as st
 import pandas as pd
 import joblib
 import plotly.express as px
-from fpdf import FPDF
+import plotly.graph_objects as go
 
-# -----------------------------
-# Load AI Model
-# -----------------------------
-anomaly_model = joblib.load("model/anomaly_model.pkl")
-model = joblib.load("model/cost_model.pkl")
+from fpdf import FPDF
+from datetime import datetime
+from pathlib import Path
+from time import perf_counter
+
+
+# Page Configuration
 
 st.set_page_config(
-    page_title="AI Cloud Cost Optimizer",
-    layout="wide"
+    page_title="CloudOpt | AI Cloud Cost Optimizer",
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
+
+BASE = Path(__file__).resolve().parent
+
+NAVY = "#14263C"
+TEAL = "#087F83"
+BLUE = "#4775AC"
+
+
+# Custom CSS
 
 st.markdown("""
-# ☁️ AI Cloud Cost Optimizer
+<style>
 
-### AI Powered Cloud Monitoring, Prediction & Optimization
+.stApp {
+    background-color: #F3F6FA;
+    color: #14263C;
+}
 
----
-""")
-st.write("AI-powered Cloud Cost Prediction & Optimization")
+.block-container {
+    padding-top: 2rem;
+    padding-bottom: 2rem;
+    max-width: 1600px;
+}
 
-st.markdown("---")
+[data-testid="stHeader"] {
+    background: #F3F6FA;
+}
 
-# -----------------------------
-# User Inputs
-# -----------------------------
-st.sidebar.header("Cloud Resource Usage")
-# -----------------------------
-# Cloud Provider
-# -----------------------------
-provider = st.sidebar.selectbox(
-    "☁️ Cloud Provider",
-    ["AWS", "Microsoft Azure", "Google Cloud"]
-)
+[data-testid="stSidebar"] {
+    background-color: #E9EFF6;
+    border-right: 1px solid #D5DFEA;
+}
 
-region = st.sidebar.selectbox(
-    "🌍 Region",
-    [
-        "Asia South (Mumbai)",
-        "US East",
-        "Europe West"
-    ]
-)
-cpu = st.sidebar.slider("CPU Usage (%)", 0, 100, 50)
+.stApp h1,
+.stApp h2,
+.stApp h3 {
+    color: #14263C;
+}
 
-memory = st.sidebar.slider("Memory Usage (%)", 0, 100, 50)
+.brand {
+    font-size: 28px;
+    font-weight: 800;
+    color: #14263C;
+}
 
-storage = st.sidebar.slider("Storage (GB)", 100, 1000, 500)
+.brand-sub {
+    color: #087F83;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    margin-bottom: 20px;
+}
 
-network = st.sidebar.slider("Network Traffic (GB)", 100, 2500, 1000)
+.hero {
+    background: linear-gradient(
+        110deg, #14263C, #234563
+    );
+    padding: 28px;
+    border-radius: 12px;
+    margin-bottom: 15px;
+}
 
-autoscaling = st.sidebar.selectbox(
-    "Auto Scaling",
-    ["Enabled", "Disabled"]
-)
+.eyebrow {
+    color: #9CDED9;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+}
 
-if autoscaling == "Enabled":
-    auto = 1
-else:
-    auto = 0
-    st.info(f"☁️ Provider: {provider} | 🌍 Region: {region}")
+.hero-title {
+    color: #FFFFFF;
+    font-size: 34px;
+    font-weight: 750;
+    margin-top: 6px;
+}
 
-# -----------------------------
-# AI Prediction
-# -----------------------------
+.hero-sub {
+    color: #D6E2F0;
+    font-size: 14px;
+    margin-top: 5px;
+}
+
+.kpi {
+    background: #FFFFFF;
+    padding: 20px;
+    border-radius: 10px;
+    border: 1px solid #DCE5EF;
+    border-top: 4px solid #087F83;
+    min-height: 125px;
+    box-shadow: 0px 3px 10px #14263C08;
+}
+
+.kpi-label {
+    color: #64748B;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.kpi-value {
+    color: #14263C;
+    font-size: 30px;
+    font-weight: 750;
+    margin-top: 8px;
+    margin-bottom: 5px;
+}
+
+.kpi-note {
+    color: #64748B;
+    font-size: 12px;
+}
+
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background: #FFFFFF;
+    border-radius: 12px;
+}
+
+[data-baseweb="tab-list"] {
+    gap: 20px;
+}
+
+[data-baseweb="tab"] {
+    font-size: 15px;
+    font-weight: 600;
+    color: #14263C;
+}
+
+.stDownloadButton button {
+    background-color: #087F83;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+}
+
+.footer {
+    color: #64748B;
+    font-size: 12px;
+    text-align: center;
+    padding: 20px;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+
+# Load Machine Learning Models
+
+@st.cache_resource
+def load_models():
+    cost_model = joblib.load(
+        BASE / "model" / "cost_model.pkl"
+    )
+
+    anomaly_model = joblib.load(
+        BASE / "model" / "anomaly_model.pkl"
+    )
+
+    return cost_model, anomaly_model
+
+
+try:
+    model, anomaly_model = load_models()
+
+except Exception as e:
+    st.error(f"Model loading failed: {e}")
+    st.stop()
+
+
+# Sidebar
+
+with st.sidebar:
+
+    st.markdown(
+        '<div class="brand">CloudOpt</div>'
+        '<div class="brand-sub">'
+        'COST INTELLIGENCE / V2.1'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    st.caption("Cloud Resource Configuration")
+
+    provider = st.selectbox(
+        "Cloud Provider",
+        ["AWS", "Microsoft Azure", "Google Cloud"]
+    )
+
+    region = st.selectbox(
+        "Region",
+        [
+            "Asia South (Mumbai)",
+            "US East",
+            "Europe West"
+        ]
+    )
+
+    st.caption(
+        "Provider and region are scenario labels."
+    )
+
+    st.divider()
+
+    st.subheader("Resource Utilization")
+
+    cpu = st.slider(
+        "CPU Utilization (%)",
+        0, 100, 50
+    )
+
+    memory = st.slider(
+        "Memory Utilization (%)",
+        0, 100, 50
+    )
+
+    storage = st.slider(
+        "Storage (GB)",
+        100, 1000, 500
+    )
+
+    network = st.slider(
+        "Network Traffic (GB)",
+        100, 2500, 1000
+    )
+
+    autoscaling = st.selectbox(
+        "Auto Scaling",
+        ["Enabled", "Disabled"]
+    )
+
+    auto = 1 if autoscaling == "Enabled" else 0
+
+    st.divider()
+
+    saving_rate = st.slider(
+        "Assumed Savings (%)",
+        0, 50, 20
+    )
+
+    st.caption(
+        "Savings percentage is a planning assumption."
+    )
+
+    st.divider()
+
+    st.caption("Machine Learning Models Active")
+
+
+# Prepare Model Input
+
 input_data = pd.DataFrame(
     [[cpu, memory, storage, network, auto]],
     columns=[
@@ -79,391 +279,903 @@ input_data = pd.DataFrame(
     ]
 )
 
-prediction = model.predict(input_data)[0]
-saving = prediction * 0.20
+
+# Cloud Cost Prediction
+
+start_time = perf_counter()
+
+try:
+    prediction = float(
+        model.predict(input_data)[0]
+    )
+
+    result = int(
+        anomaly_model.predict(input_data)[0]
+    )
+
+except Exception as e:
+    st.error(f"Prediction failed: {e}")
+    st.stop()
+
+prediction_time = (
+    perf_counter() - start_time
+) * 1000
+
+saving = prediction * saving_rate / 100
+
 optimized_cost = prediction - saving
 
-col1, col2, col3 = st.columns(3)
+now = datetime.now()
 
-with col1:
-    st.metric("💰 Current Cost", f"₹ {prediction:,.0f}")
 
-with col2:
-    st.metric("💵 Estimated Saving", f"₹ {saving:,.0f}")
+# Optimization Rules
 
-with col3:
-    st.metric("✅ Optimized Cost", f"₹ {optimized_cost:,.0f}")
-# -----------------------------
-# AI Anomaly Detection
-# -----------------------------
-result = anomaly_model.predict(input_data)[0]
+checks = [
+    (
+        "CPU",
+        cpu > 80,
+        20,
+        "Review workload and right-size compute instances."
+    ),
+    (
+        "Memory",
+        memory > 80,
+        15,
+        "Optimize memory-intensive applications."
+    ),
+    (
+        "Storage",
+        storage > 800,
+        20,
+        "Archive unused data and review cold storage options."
+    ),
+    (
+        "Network",
+        network > 1500,
+        15,
+        "Review CDN, compression and data transfer patterns."
+    ),
+    (
+        "Auto Scaling",
+        auto == 0,
+        20,
+        "Evaluate enabling auto scaling."
+    )
+]
 
-st.markdown("---")
+score = 100 - sum(
+    penalty
+    for name, flagged, penalty, action in checks
+    if flagged
+)
 
-st.subheader("🚨 AI Anomaly Detection")
-
-if result == -1:
-    st.error("Anomaly Detected!")
-
-    st.write("Possible Reasons:")
-
-    if cpu > 80:
-        st.write("• CPU usage is unusually high")
-
-    if memory > 80:
-        st.write("• Memory usage is unusually high")
-
-    if storage > 850:
-        st.write("• Storage usage is abnormal")
-
-    if network > 1700:
-        st.write("• Network traffic spike detected")
-
-else:
-    st.success("No anomaly detected. Cloud usage looks normal.") 
-
-st.subheader("💰 Predicted Monthly Cloud Cost")
-
-st.success(f"₹ {prediction:,.0f}")
-
-st.markdown("---")
-
-# -----------------------------
-# Optimization Score
-# -----------------------------
-score = 100
-
-if cpu > 80:
-    score -= 20
-
-if memory > 80:
-    score -= 15
-
-if storage > 800:
-    score -= 20
-
-if network > 1500:
-    score -= 15
-
-if auto == 0:
-    score -= 20
-
-st.subheader("📊 Optimization Score")
-st.progress(score)
-st.write(f"Score : {score}/100")
-
-# -----------------------------
-# AI Risk Level
-# -----------------------------
-st.subheader("⚠️ AI Risk Level")
+recommendations = [
+    action
+    for name, flagged, penalty, action in checks
+    if flagged
+]
 
 if score >= 80:
-    st.success("🟢 Low Risk")
+    risk = "Low"
+    health = "Excellent"
+
 elif score >= 60:
-    st.warning("🟡 Medium Risk")
+    risk = "Medium"
+    health = "Good"
+
 else:
-    st.error("🔴 High Risk")
-
-st.markdown("---")
-st.subheader("☁️ Cloud Health Score")
-
-health_score = score
-
-if health_score >= 80:
-    st.success(f"Cloud Health: {health_score}/100 (Excellent)")
-elif health_score >= 60:
-    st.warning(f"Cloud Health: {health_score}/100 (Good)")
-else:
-    st.error(f"Cloud Health: {health_score}/100 (Needs Optimization)")
-
-st.markdown("---")
-st.subheader("🤖 AI Prediction Confidence")
-
-confidence = 96
-
-st.progress(confidence)
-
-st.write(f"Confidence Score: {confidence}%")
-
-st.markdown("---")
-
-st.subheader("🧠 AI System Status")
-
-st.success("✅ AI Models Loaded Successfully")
-
-st.write("✔ Random Forest Model Active")
-st.write("✔ Isolation Forest Model Active")
-st.write("✔ AI Recommendation Engine Active")
-st.markdown("---")
-st.subheader("📊 AI Model Performance")
-
-col1, col2 = st.columns(2)
-
-with col1:
-    st.metric("🎯 Model Accuracy (R² Score)", "96.98%")
-    st.metric("📉 Mean Absolute Error (MAE)", "₹2858")
-
-with col2:
-    st.metric("⚡ Prediction Time", "< 1 sec")
-    st.metric("🧠 AI Models", "2 Active")
-
-st.info("""
-**Machine Learning Models Used**
-
-✔ Random Forest Regressor → Cloud Cost Prediction
-
-✔ Isolation Forest → AI Anomaly Detection
-
-The models are trained on historical cloud resource usage data and are used to predict cloud costs and detect abnormal infrastructure behavior.
-""")
-
-# -----------------------------
-# AI Recommendation Engine
-# -----------------------------
-st.subheader("🤖 AI Smart Recommendations")
-
-recommendations = []
-
-if cpu > 80:
-    recommendations.append(
-        "Reduce CPU load by using Reserved Instances."
-    )
-
-if memory > 80:
-    recommendations.append(
-        "Optimize memory-intensive applications."
-    )
-
-if storage > 800:
-    recommendations.append(
-        "Move old backups to Cold Storage."
-    )
-
-if network > 1500:
-    recommendations.append(
-        "Enable CDN and Compression."
-    )
-
-if auto == 0:
-    recommendations.append(
-        "Enable Auto Scaling."
-    )
+    risk = "High"
+    health = "Needs Optimization"
 
 if score < 60:
     recommendations.append(
-        "Overall cloud infrastructure requires optimization."
+        "Perform a complete infrastructure optimization review."
     )
 
-if recommendations:
+anomaly_status = (
+    "Abnormal Usage"
+    if result == -1
+    else "Normal Usage"
+)
 
-    for item in recommendations:
-        st.info(item)
 
-else:
-    st.success("Excellent! Your cloud resources are optimized.")
+# Helper Functions
 
-# -----------------------------
-# Cloud Infrastructure Status
-# -----------------------------
-st.markdown("---")
-st.subheader("☁️ Cloud Infrastructure Status")
+def money(value):
+    return f"₹{value:,.0f}"
 
-if provider == "AWS":
-    running = 12
-    idle = 3
 
-elif provider == "Microsoft Azure":
-    running = 9
-    idle = 2
+# Corrected KPI Card HTML
 
-else:
-    running = 15
-    idle = 4
+def kpi(label, value, note):
 
-col1, col2 = st.columns(2)
+    st.markdown(
+        f'<div class="kpi">'
+        f'<div class="kpi-label">{label}</div>'
+        f'<div class="kpi-value">{value}</div>'
+        f'<div class="kpi-note">{note}</div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+
+
+# Chart Styling
+
+def style_chart(fig, height=300):
+
+    fig.update_layout(
+        template="plotly_white",
+        height=height,
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        font=dict(
+            family="Arial",
+            color=NAVY,
+            size=12
+        ),
+        margin=dict(
+            l=20,
+            r=20,
+            t=20,
+            b=20
+        )
+    )
+
+    fig.update_yaxes(
+        gridcolor="#E7EDF4"
+    )
+
+    return fig
+
+
+# Corrected Dashboard Header
+
+st.markdown(
+    '<div class="hero">'
+    '<div class="eyebrow">'
+    'FINOPS / RESOURCE ANALYTICS'
+    '</div>'
+    '<div class="hero-title">'
+    'AI Cloud Cost Optimizer'
+    '</div>'
+    '<div class="hero-sub">'
+    'Cloud expenditure analysis, cost prediction '
+    'and infrastructure optimization.'
+    '</div>'
+    '</div>',
+    unsafe_allow_html=True
+)
+
+st.caption(
+    f"Scenario: {provider} | {region} | "
+    f"Updated: {now.strftime('%d %b %Y, %I:%M %p')}"
+)
+
+
+# Main KPI Cards
+
+col1, col2, col3, col4 = st.columns(4)
 
 with col1:
-    st.metric("🖥️ Running Instances", running)
+    kpi(
+        "Predicted Monthly Cost",
+        money(prediction),
+        "Random Forest Estimate"
+    )
 
 with col2:
-    st.metric("💤 Idle Instances", idle)
+    kpi(
+        "Potential Savings",
+        money(saving),
+        f"{saving_rate}% Assumed Reduction"
+    )
 
-# -----------------------------
-# Estimated Savings
-# -----------------------------
-saving = prediction * 0.20
+with col3:
+    kpi(
+        "Target Monthly Cost",
+        money(optimized_cost),
+        "After Assumed Savings"
+    )
 
-optimized_cost = prediction - saving
+with col4:
+    kpi(
+        "Optimization Score",
+        f"{score}/100",
+        f"{risk} Risk | Rule-based"
+    )
 
-st.subheader("💵 Estimated Savings")
+st.write("")
 
-col1, col2 = st.columns(2)
 
-with col1:
-    st.metric("Current Cost", f"₹ {prediction:,.0f}")
+# Dashboard Navigation
 
-with col2:
-    st.metric("Optimized Cost", f"₹ {optimized_cost:,.0f}")
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "Overview",
+    "Resource Analysis",
+    "Optimization",
+    "Model Performance",
+    "Reports"
+])
 
-st.success(f"Estimated Savings : ₹ {saving:,.0f}")
 
-st.markdown("---")
+# TAB 1 - OVERVIEW
 
-# -----------------------------
-# Charts
-# -----------------------------
-st.subheader("📈 Resource Usage")
+with tab1:
 
-chart = pd.DataFrame({
-    "Resource":
-    [
-        "CPU",
-        "Memory",
-        "Storage",
-        "Network"
-    ],
-    "Usage":
-    [
-        cpu,
-        memory,
-        storage,
-        network
+    left, right = st.columns([1.6, 1])
+
+    with left:
+
+        with st.container(border=True):
+
+            st.subheader("Monthly Cost Comparison")
+
+            cost_df = pd.DataFrame({
+                "Category": [
+                    "Predicted Cost",
+                    "Target Cost"
+                ],
+                "Cost": [
+                    prediction,
+                    optimized_cost
+                ]
+            })
+
+            fig = px.bar(
+                cost_df,
+                x="Category",
+                y="Cost",
+                color="Category",
+                color_discrete_sequence=[
+                    BLUE,
+                    TEAL
+                ],
+                text_auto=",.0f"
+            )
+
+            fig.update_layout(
+                showlegend=False
+            )
+
+            fig.update_xaxes(title=None)
+
+            fig.update_yaxes(
+                title="Monthly Cost (INR)",
+                tickprefix="₹"
+            )
+
+            st.plotly_chart(
+                style_chart(fig, 300),
+                width="stretch"
+            )
+
+    with right:
+
+        with st.container(border=True):
+
+            st.subheader(
+                "Infrastructure Assessment"
+            )
+
+            if result == -1:
+                st.warning(
+                    "Abnormal resource usage detected"
+                )
+            else:
+                st.success(
+                    "Resource usage classified as normal"
+                )
+
+            st.write(f"**Risk Level:** {risk}")
+
+            st.write(f"**Cloud Health:** {health}")
+
+            st.write("**Optimization Score**")
+
+            st.progress(score / 100)
+
+            st.caption(f"{score}/100")
+
+            st.write(
+                f"**Recommended Actions:** "
+                f"{len(recommendations)}"
+            )
+
+
+    # Six Month Cost Scenario
+
+    with st.container(border=True):
+
+        st.subheader("Six-Month Cost Scenario")
+
+        months = [
+            p.strftime("%b %Y")
+            for p in pd.period_range(
+                now.strftime("%Y-%m"),
+                periods=6,
+                freq="M"
+            )
+        ]
+
+        forecast = [
+            prediction * (
+                1 - (saving_rate / 100) * i / 5
+            )
+            for i in range(6)
+        ]
+
+        forecast_df = pd.DataFrame({
+            "Month": months,
+            "Illustrative Cost": forecast
+        })
+
+        fig = px.line(
+            forecast_df,
+            x="Month",
+            y="Illustrative Cost",
+            markers=True,
+            color_discrete_sequence=[TEAL]
+        )
+
+        fig.update_traces(
+            line=dict(width=3)
+        )
+
+        fig.add_hline(
+            y=prediction,
+            line_dash="dot",
+            line_color=BLUE
+        )
+
+        fig.update_yaxes(
+            tickprefix="₹",
+            title="Monthly Cost (INR)"
+        )
+
+        st.plotly_chart(
+            style_chart(fig, 280),
+            width="stretch"
+        )
+
+        st.caption(
+            "Illustrative savings scenario, "
+            "not a trained time-series forecast."
+        )
+
+
+# TAB 2 - RESOURCE ANALYSIS
+
+with tab2:
+
+    left, right = st.columns(2)
+
+    with left:
+
+        with st.container(border=True):
+
+            st.subheader("Compute Utilization")
+
+            fig = go.Figure(
+                go.Bar(
+                    x=[cpu, memory],
+                    y=["CPU", "Memory"],
+                    orientation="h",
+                    marker_color=[TEAL, BLUE],
+                    text=[
+                        f"{cpu}%",
+                        f"{memory}%"
+                    ],
+                    textposition="auto"
+                )
+            )
+
+            fig.update_xaxes(
+                range=[0, 105],
+                ticksuffix="%"
+            )
+
+            fig.add_vline(
+                x=80,
+                line_dash="dot",
+                line_color="#D97706"
+            )
+
+            st.plotly_chart(
+                style_chart(fig, 250),
+                width="stretch"
+            )
+
+    with right:
+
+        with st.container(border=True):
+
+            st.subheader(
+                "Storage and Network Usage"
+            )
+
+            fig = go.Figure(
+                go.Bar(
+                    x=[storage, network],
+                    y=["Storage", "Network"],
+                    orientation="h",
+                    marker_color=[BLUE, TEAL],
+                    text=[
+                        f"{storage} GB",
+                        f"{network} GB"
+                    ],
+                    textposition="auto"
+                )
+            )
+
+            fig.update_xaxes(title="GB")
+
+            st.plotly_chart(
+                style_chart(fig, 250),
+                width="stretch"
+            )
+
+
+    # Anomaly Detection
+
+    with st.container(border=True):
+
+        st.subheader("Anomaly Detection")
+
+        if result == -1:
+
+            st.error(
+                "Isolation Forest detected an unusual "
+                "resource combination."
+            )
+
+        else:
+
+            st.success(
+                "Isolation Forest classified the "
+                "resource combination as normal."
+            )
+
+        observations = []
+
+        if cpu > 80:
+            observations.append(
+                "CPU utilization exceeds 80%."
+            )
+
+        if memory > 80:
+            observations.append(
+                "Memory utilization exceeds 80%."
+            )
+
+        if storage > 850:
+            observations.append(
+                "Storage exceeds 850 GB."
+            )
+
+        if network > 1700:
+            observations.append(
+                "Network traffic exceeds 1700 GB."
+            )
+
+        st.write("**Threshold Observations**")
+
+        if observations:
+
+            for item in observations:
+                st.write(f"- {item}")
+
+        else:
+
+            st.write(
+                "No configured anomaly thresholds exceeded."
+            )
+
+        st.caption(
+            "Threshold observations provide additional "
+            "context, not the model's internal explanation."
+        )
+
+
+    # Infrastructure Inventory
+
+    with st.container(border=True):
+
+        st.subheader(
+            "Example Infrastructure Inventory"
+        )
+
+        inventory = {
+            "AWS": (12, 3),
+            "Microsoft Azure": (9, 2),
+            "Google Cloud": (15, 4)
+        }
+
+        running, idle = inventory[provider]
+
+        a, b = st.columns(2)
+
+        a.metric(
+            "Example Running Instances",
+            running
+        )
+
+        b.metric(
+            "Example Idle Instances",
+            idle
+        )
+
+        st.caption(
+            "Demonstration inventory only. "
+            "No live cloud API is connected."
+        )
+
+
+# TAB 3 - OPTIMIZATION
+
+with tab3:
+
+    with st.container(border=True):
+
+        st.subheader("Resource Optimization Analysis")
+
+        rows = []
+
+        for name, flagged, penalty, action in checks:
+
+            rows.append({
+                "Resource": name,
+                "Status": (
+                    "Review Required"
+                    if flagged
+                    else "Within Threshold"
+                ),
+                "Score Deduction": (
+                    penalty if flagged else 0
+                ),
+                "Recommended Action": (
+                    action
+                    if flagged
+                    else "No action flagged"
+                )
+            })
+
+        st.dataframe(
+            pd.DataFrame(rows),
+            hide_index=True,
+            width="stretch"
+        )
+
+    with st.container(border=True):
+
+        st.subheader("Recommended Actions")
+
+        if recommendations:
+
+            for index, action in enumerate(
+                recommendations, start=1
+            ):
+
+                st.warning(
+                    f"{index}. {action}"
+                )
+
+        else:
+
+            st.success(
+                "No optimization actions flagged "
+                "by the configured rules."
+            )
+
+    with st.container(border=True):
+
+        st.subheader("Savings Analysis")
+
+        a, b, c = st.columns(3)
+
+        a.metric(
+            "Baseline Monthly Cost",
+            money(prediction)
+        )
+
+        b.metric(
+            "Potential Monthly Savings",
+            money(saving)
+        )
+
+        c.metric(
+            "Potential Annual Savings",
+            money(saving * 12)
+        )
+
+        st.caption(
+            "Annual savings assume the same monthly "
+            "cost and savings rate for 12 months."
+        )
+
+    with st.container(border=True):
+
+        st.subheader("Optimization Checklist")
+
+        for index, item in enumerate(checks):
+
+            name, flagged, penalty, action = item
+
+            st.checkbox(
+                f"{name} within configured policy",
+                value=not flagged,
+                disabled=True,
+                key=f"check_{index}_{flagged}"
+            )
+
+
+# TAB 4 - MODEL PERFORMANCE
+
+with tab4:
+
+    st.subheader("Machine Learning Performance")
+
+    a, b, c = st.columns(3)
+
+    a.metric(
+        "Active ML Models",
+        "2"
+    )
+
+    b.metric(
+        "Inference Time",
+        f"{prediction_time:.2f} ms"
+    )
+
+    c.metric(
+        "Input Features",
+        "5"
+    )
+
+    with st.container(border=True):
+
+        st.subheader("Historical Model Evaluation")
+
+        a, b = st.columns(2)
+
+        a.metric(
+            "Reported R² Score",
+            "0.9698"
+        )
+
+        b.metric(
+            "Reported MAE",
+            "₹2,858"
+        )
+
+        st.caption(
+            "Historical evaluation values from the original "
+            "project. These are not recalculated here. "
+            "R² is not prediction accuracy."
+        )
+
+    with st.container(border=True):
+
+        st.subheader("Model Architecture")
+
+        model_details = pd.DataFrame({
+            "Component": [
+                "Random Forest Regressor",
+                "Isolation Forest",
+                "Rule-Based Engine"
+            ],
+            "Application": [
+                "Cloud cost prediction",
+                "Anomaly detection",
+                "Optimization recommendations"
+            ]
+        })
+
+        st.dataframe(
+            model_details,
+            hide_index=True,
+            width="stretch"
+        )
+
+        st.subheader("Current Model Input")
+
+        st.dataframe(
+            input_data,
+            hide_index=True,
+            width="stretch"
+        )
+
+        st.caption(
+            "The saved models use five resource features. "
+            "Provider and region are not model inputs."
+        )
+
+
+# PDF Report Generation
+
+def generate_pdf():
+
+    pdf = FPDF()
+
+    pdf.set_auto_page_break(
+        auto=True,
+        margin=15
+    )
+
+    pdf.add_page()
+
+    pdf.set_font(
+        "Helvetica", "B", 20
+    )
+
+    pdf.set_text_color(
+        20, 38, 60
+    )
+
+    pdf.cell(
+        0, 12,
+        "CloudOpt - Cost Assessment",
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    pdf.set_font(
+        "Helvetica", size=10
+    )
+
+    pdf.cell(
+        0, 8,
+        now.strftime(
+            "Generated: %d-%m-%Y %I:%M %p"
+        ),
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    pdf.ln(5)
+
+    report = [
+        ("Provider (Scenario)", provider),
+        ("Region (Scenario)", region),
+        (
+            "Predicted Monthly Cost",
+            f"INR {prediction:,.0f}"
+        ),
+        (
+            "Potential Savings",
+            f"INR {saving:,.0f}"
+        ),
+        (
+            "Target Monthly Cost",
+            f"INR {optimized_cost:,.0f}"
+        ),
+        (
+            "Assumed Savings Rate",
+            f"{saving_rate}%"
+        ),
+        (
+            "Optimization Score",
+            f"{score}/100"
+        ),
+        ("Risk Level", risk),
+        ("Anomaly Status", anomaly_status),
+        ("CPU Usage", f"{cpu}%"),
+        ("Memory Usage", f"{memory}%"),
+        ("Storage", f"{storage} GB"),
+        ("Network", f"{network} GB"),
+        ("Auto Scaling", autoscaling)
     ]
-})
 
-fig = px.bar(
-    chart,
-    x="Resource",
-    y="Usage",
-    title="Current Resource Usage"
-)
+    for label, value in report:
 
-st.plotly_chart(fig, width="stretch")
-pie = px.pie(
-    chart,
-    names="Resource",
-    values="Usage",
-    title="Cloud Resource Distribution"
-)
+        pdf.cell(
+            0, 7,
+            f"{label}: {value}",
+            new_x="LMARGIN",
+            new_y="NEXT"
+        )
 
-st.plotly_chart(pie, width="stretch")
-st.markdown("---")
+    pdf.ln(5)
 
-st.subheader("📈 AI Cost Forecast (Next 6 Months)")
-
-months = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
-forecast = [
-    prediction,
-    prediction * 0.98,
-    prediction * 0.96,
-    prediction * 0.95,
-    prediction * 0.93,
-    prediction * 0.90
-]
-
-forecast_df = pd.DataFrame({
-    "Month": months,
-    "Predicted Cost": forecast
-})
-
-forecast_fig = px.line(
-    forecast_df,
-    x="Month",
-    y="Predicted Cost",
-    markers=True,
-    title="AI Cost Forecast"
-)
-
-st.plotly_chart(forecast_fig, width="stretch")
-
-st.markdown("---")
-
-st.subheader("🧠 AI Insights")
-
-if score >= 80:
-    st.success("AI predicts that your cloud infrastructure is well optimized and future costs are expected to remain stable.")
-elif score >= 60:
-    st.warning("AI predicts moderate optimization opportunities. Applying recommendations can reduce future cloud costs.")
-else:
-    st.error("AI predicts high cloud expenses if no optimization actions are taken.")
-
-st.markdown("---")
-
-st.subheader("✅ AI Optimization Checklist")
-
-st.checkbox("Enable Auto Scaling", value=(auto == 1))
-st.checkbox("Optimize CPU Usage", value=(cpu < 80))
-st.checkbox("Optimize Memory Usage", value=(memory < 80))
-st.checkbox("Archive Unused Storage", value=(storage < 800))
-st.checkbox("Reduce Network Traffic", value=(network < 1500))
-
-st.markdown("---")
-pdf = FPDF()
-
-pdf.add_page()
-
-pdf.set_font("Arial", size=14)
-
-pdf.cell(200, 10, "AI Cloud Cost Optimizer Report", ln=True)
-
-pdf.ln(10)
-
-pdf.set_font("Arial", size=12)
-
-pdf.cell(200, 10, f"Predicted Cost : Rs {prediction:,.0f}", ln=True)
-pdf.cell(200, 10, f"Optimized Cost : Rs {optimized_cost:,.0f}", ln=True)
-pdf.cell(200, 10, f"Estimated Saving : Rs {saving:,.0f}", ln=True)
-pdf.cell(200, 10, f"Optimization Score : {score}/100", ln=True)
-pdf.cell(200, 10, f"CPU Usage : {cpu}%", ln=True)
-pdf.cell(200, 10, f"Memory Usage : {memory}%", ln=True)
-pdf.cell(200, 10, f"Storage : {storage} GB", ln=True)
-pdf.cell(200, 10, f"Network : {network} GB", ln=True)
-
-pdf.output("AI_Report.pdf")
-
-with open("AI_Report.pdf", "rb") as pdf_file:
-    st.download_button(
-        label="📄 Download PDF Report",
-        data=pdf_file,
-        file_name="AI_Report.pdf",
-        mime="application/pdf"
+    pdf.set_font(
+        "Helvetica", "B", 13
     )
-st.markdown("---")
 
-st.markdown("""
----
-## 🚀 AI Cloud Cost Optimizer
+    pdf.cell(
+        0, 8,
+        "Optimization Recommendations",
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
 
-### 👨‍💻 Developed By
-**Peeyush Sharma**
+    pdf.set_font(
+        "Helvetica", size=11
+    )
 
-### 🛠️ Technologies Used
-- Python
-- Streamlit
-- Random Forest Regressor
-- Isolation Forest
-- Plotly
-- Machine Learning
-- Pandas
-- Scikit-learn
+    actions = recommendations or [
+        "No optimization actions flagged."
+    ]
 
-### ✨ AI Features
-- 🤖 AI Cloud Cost Prediction
-- 🚨 AI Anomaly Detection
-- 💡 AI Smart Recommendation Engine
-- 📊 Optimization Score
-- ☁️ Cloud Health Score
-- 📈 AI Cost Forecast
-- 📉 AI Model Performance Dashboard
-- 🌍 Multi-Cloud Support (AWS, Azure, Google Cloud)
-- 📄 PDF Report Generation
+    for action in actions:
 
-### 🎯 Project Information
-**Version:** v2.0
+        pdf.multi_cell(
+            0, 6,
+            "- " + action,
+            new_x="LMARGIN",
+            new_y="NEXT"
+        )
 
-**Project Type:** AI Engineering Internship Project
+    pdf.ln(5)
 
-**Made with ❤️ using Python & Machine Learning**
-""")
-st.caption("© 2026 Peeyush Sharma | AI Cloud Cost Optimizer")
+    pdf.set_font(
+        "Helvetica", size=9
+    )
+
+    pdf.multi_cell(
+        0, 6,
+        "Savings are planning assumptions. "
+        "This report does not use live cloud billing data.",
+        new_x="LMARGIN",
+        new_y="NEXT"
+    )
+
+    return bytes(pdf.output())
+
+
+# TAB 5 - REPORTS
+
+with tab5:
+
+    with st.container(border=True):
+
+        st.subheader("Export Cloud Cost Report")
+
+        st.write(
+            "Generate a detailed report containing "
+            "cost estimates, resource utilization, "
+            "risk assessment and recommendations."
+        )
+
+        st.download_button(
+            label="Download PDF Report",
+            data=generate_pdf(),
+            file_name="CloudOpt_Report.pdf",
+            mime="application/pdf"
+        )
+
+    with st.container(border=True):
+
+        st.subheader("Project Information")
+
+        st.write(
+            "**Project Name:** AI Cloud Cost Optimizer"
+        )
+
+        st.write(
+            "**Developed By:** Peeyush Sharma"
+        )
+
+        st.write(
+            "**Project Type:** AI Engineering Internship"
+        )
+
+        st.write(
+            "**Version:** 2.1"
+        )
+
+        st.write(
+            "**Technologies:** Python, Streamlit, "
+            "Scikit-learn, Pandas, Plotly, Joblib, FPDF2"
+        )
+
+
+# Dashboard Footer
+
+st.divider()
+
+st.markdown(
+    '<div class="footer">'
+    'CloudOpt | AI Cloud Cost Optimizer | '
+    'Developed by Peeyush Sharma'
+    '</div>',
+    unsafe_allow_html=True
+)
